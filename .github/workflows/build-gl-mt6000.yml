@@ -29,7 +29,7 @@ jobs:
           restore-keys: mt6000-25.12.7-
       - name: Build and verify GL-MT6000
         run: bash config/gl-mt6000/build.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: gl-mt6000-${{ github.sha }}
           path: firmware/
@@ -38,7 +38,7 @@ jobs:
           retention-days: 14
       - name: Keep build failure logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: gl-mt6000-failure-${{ github.sha }}
           path: |

@@ -39,7 +39,14 @@ done
 # The installed FTP service uses ImmortalWrt's UCI schema and wrapper.
 mv feeds/packages/net/vsftpd "$RUNNER_TEMP/stock-vsftpd"
 cp -a "$RUNNER_TEMP/immortal-packages/net/vsftpd" feeds/packages/net/
-./scripts/feeds install -a
+# Avoid unrelated feed packages with recursive Kconfig dependencies.
+mapfile -t packages < <(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$recipe/firmware.config")
+./scripts/feeds install "${packages[@]}" golang golang1.26 golang1.27 yq \
+  coreutils coreutils-base64 coreutils-nohup coreutils-timeout libuci-lua lua \
+  luci-compat luci-lib-jsonc lyaml resolveip unzip ucode-mod-fs v2ray-geoip v2ray-geosite xray-core \
+  uclient-fetch wget-ssl jsonfilter ucode-mod-math haproxy nginx-mod-luci \
+  luci-app-openvpn luci-app-package-manager luci-mod-admin-full luci-theme-bootstrap \
+  luci-i18n-base-zh-cn luci-i18n-firewall-zh-cn luci-i18n-package-manager-zh-cn
 
 mkdir -p package/gl-mt6000
 add_package() {
