@@ -1,0 +1,49 @@
+name: GL-MT6000 firmware
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/build-gl-mt6000.yml
+      - config/gl-mt6000/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install OpenWrt prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3 python3-setuptools python3-pyelftools rsync swig unzip zlib1g-dev file wget libelf-dev ccache xsltproc device-tree-compiler
+          df -h "$RUNNER_TEMP"
+      - name: Cache compiler output
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: mt6000-25.12.7-${{ hashFiles('config/gl-mt6000/**') }}
+          restore-keys: mt6000-25.12.7-
+      - name: Build and verify GL-MT6000
+        run: bash config/gl-mt6000/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gl-mt6000-${{ github.sha }}
+          path: firmware/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Keep build failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gl-mt6000-failure-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/openwrt/logs/**/*.txt
+            ${{ runner.temp }}/openwrt/.config
+            ${{ runner.temp }}/openwrt/build.log
+          if-no-files-found: ignore
+          retention-days: 3

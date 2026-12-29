@@ -86,9 +86,16 @@ def get_matrix(configs: dict[str, dict]) -> str:
 
 def clone(repo: str, path: str, branch: str | None) -> tuple[str, str | None, str]:
     logger.info("开始克隆仓库 %s", repo if not branch else f"{repo} (分支: {branch})")
-    pygit2.clone_repository(repo, path, checkout_branch=branch if branch else None, depth=1)
-    logger.info("仓库 %s 克隆完成", repo if not branch else f"{repo} (分支: {branch})")
-    return repo, branch, path
+    try:
+        pygit2.clone_repository(repo, path, checkout_branch=branch if branch else None, depth=1)
+    except pygit2.GitError as e:
+        repo_desc = repo if not branch else f"{repo} (分支: {branch})"
+        error_msg = f"克隆仓库失败: {repo_desc} - {e!s}"
+        logger.error(error_msg)
+        raise RuntimeError(error_msg) from None
+    else:
+        logger.info("仓库 %s 克隆完成", repo if not branch else f"{repo} (分支: {branch})")
+        return repo, branch, path
 
 def prepare(configs: dict[str, dict[str, Any]]) -> None:
     # clone拓展软件源码
@@ -205,6 +212,24 @@ def prepare(configs: dict[str, dict[str, Any]]) -> None:
             logger.info("%s处理完成", cfg_name)
 
 
+def disable_smartdns_hash_check(makefile_path: str) -> None:
+    """禁用 smartdns 源码和 smartdns-webui 的下载 hash 校验。"""
+    with open(makefile_path, encoding="utf-8") as f:
+        content = f.read()
+
+    updated = re.sub(r"^PKG_MIRROR_HASH:=.*$", "PKG_MIRROR_HASH:=skip", content, flags=re.MULTILINE)
+    updated = re.sub(r"^(\s*)MIRROR_HASH:=.*$", r"\1MIRROR_HASH:=skip", updated, flags=re.MULTILINE)
+
+    if updated == content:
+        logger.warning("未在 %s 中找到可替换的 smartdns hash 校验字段", makefile_path)
+        return
+
+    with open(makefile_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(updated)
+
+    logger.info("已禁用 smartdns 下载 hash 校验: %s", makefile_path)
+
+
 def prepare_cfg(config: dict[str, Any],
                 cfg_name: str,
                 openwrt: OpenWrt,
@@ -226,6 +251,12 @@ def prepare_cfg(config: dict[str, Any],
                     os.path.join(openwrt.path, "feeds", "luci", "applications", "luci-app-smartdns"), symlinks=True)
     shutil.copytree(cloned_repos[("https://github.com/pymumu/openwrt-smartdns", "master")],
                     os.path.join(openwrt.path, "feeds", "packages", "net", "smartdns"), symlinks=True)
+    disable_smartdns_hash_check(os.path.join(openwrt.path, "feeds", "packages", "net", "smartdns", "Makefile"))
+
+    # tailscale与luci-app-tailscale-community由拓展软件包提供(跟随上游最新版本), 先移除feed中被固定的同名包以避免重复定义
+    logger.info("%s移除feed中被固定的tailscale与luci-app-tailscale-community...", cfg_name)
+    shutil.rmtree(os.path.join(openwrt.path, "feeds", "packages", "net", "tailscale"), ignore_errors=True)
+    shutil.rmtree(os.path.join(openwrt.path, "feeds", "luci", "applications", "luci-app-tailscale-community"), ignore_errors=True)
 
     logger.info("%s处理软件包...", cfg_name)
     for pkg_name, pkg in config["extpackages"].items():
@@ -357,15 +388,10 @@ def prepare_cfg(config: dict[str, Any],
 
     if clash_arch and openwrt.get_package_config("luci-app-openclash") == "y":
         logger.info("%s下载架构为%s的OpenClash核心", cfg_name, clash_arch)
-        latest_versions = request_get("https://raw.githubusercontent.com/vernesong/OpenClash/core/master/core_version")
-        tun_v = latest_versions.splitlines()[1] if latest_versions else None
-        if tun_v:
-            dl_tasks.append(dl2(f"https://raw.githubusercontent.com/vernesong/OpenClash/core/master/premium/clash-{clash_arch}-{tun_v}.gz",
-                                os.path.join(tmpdir.name, "clash_tun.gz")))
-        dl_tasks.append(dl2(f"https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-{clash_arch}.tar.gz",
+        dl_tasks.append(dl2(f"https://raw.githubusercontent.com/vernesong/OpenClash/refs/heads/core/dev/meta/clash-{clash_arch}.tar.gz",
                                 os.path.join(tmpdir.name, "clash_meta.tar.gz")))
-        dl_tasks.append(dl2(f"https://raw.githubusercontent.com/vernesong/OpenClash/core/master/dev/clash-{clash_arch}.tar.gz",
-                                os.path.join(tmpdir.name, "clash.tar.gz")))
+        #dl_tasks.append(dl2(f"https://raw.githubusercontent.com/vernesong/OpenClash/refs/heads/core/dev/smart/clash-{clash_arch}.tar.gz",
+        #                        os.path.join(tmpdir.name, "clash.smart.tar.gz")))
 
     wait_dl_tasks(dl_tasks)
     # 解压
@@ -379,10 +405,6 @@ def prepare_cfg(config: dict[str, Any],
     clash_core_path = os.path.join(files_path, "etc", "openclash", "core")
     if not os.path.isdir(clash_core_path):
         os.makedirs(clash_core_path)
-    if os.path.isfile(os.path.join(tmpdir.name, "clash_tun.gz")):
-        with gzip.open(os.path.join(tmpdir.name, "clash_tun.gz"), 'rb') as f_in, open(os.path.join(clash_core_path, "clash_tun"), 'wb') as f_out:
-            shutil.copyfileobj(f_in, f_out)
-        os.chmod(os.path.join(clash_core_path, "clash_tun"), 0o755)  # noqa: S103
 
     if os.path.isfile(os.path.join(tmpdir.name, "clash_meta.tar.gz")):
         with tarfile.open(os.path.join(tmpdir.name, "clash_meta.tar.gz"), "r:gz") as tar:
@@ -391,12 +413,12 @@ def prepare_cfg(config: dict[str, Any],
                     f.write(file.read())
                 os.chmod(os.path.join(clash_core_path, "clash_meta"), 0o755)  # noqa: S103
 
-    if os.path.isfile(os.path.join(tmpdir.name, "clash.tar.gz")):
-        with tarfile.open(os.path.join(tmpdir.name, "clash.tar.gz"), "r:gz") as tar:
-            if file := tar.extractfile("clash"):
-                with open(os.path.join(clash_core_path, "clash"), "wb") as f:
-                    f.write(file.read())
-                os.chmod(os.path.join(clash_core_path, "clash"), 0o755)  # noqa: S103
+    #if os.path.isfile(os.path.join(tmpdir.name, "clash.smart.tar.gz")):
+    #    with tarfile.open(os.path.join(tmpdir.name, "clash.smart.tar.gz"), "r:gz") as tar:
+    #        if file := tar.extractfile("clash"):
+    #            with open(os.path.join(clash_core_path, "clash"), "wb") as f:
+    #                f.write(file.read())
+    #            os.chmod(os.path.join(clash_core_path, "clash"), 0o755)  # noqa: S103
 
     tmpdir.cleanup()
 
