@@ -91,9 +91,11 @@ replace_package package/network/utils/nftables PKG_VERSION
 replace_package package/libs/libnftnl PKG_VERSION
 
 cp "$recipe/firmware.config" .config
-export CCACHE_DIR="$RUNNER_TEMP/ccache"
+# OpenWrt rules.mk sets CCACHE_DIR from .config, overriding the environment.
+printf 'CONFIG_CCACHE_DIR="%s"\n' "$RUNNER_TEMP/ccache" >> .config
 make defconfig
 grep -Fxq 'CONFIG_USE_APK=y' .config
+grep -Fxq "CONFIG_CCACHE_DIR=\"$RUNNER_TEMP/ccache\"" .config
 grep -Fxq 'CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt6000=y' .config
 ./scripts/diffconfig.sh | grep -E '^CONFIG_(PACKAGE_(luci-app|luci-i18n|nikki|mihomo|kmod-nft|wpad|ddns|samba|nginx|openvpn|vsftpd|docker)|KERNEL_CGROUP)' || true
 while IFS= read -r entry; do
@@ -101,12 +103,12 @@ while IFS= read -r entry; do
     echo "Missing required setting: $entry" >&2
     exit 1
   fi
-done < <(grep -E '^CONFIG_(PACKAGE_(luci-app-nikki|luci-i18n-nikki-zh-cn|nikki|mihomo-meta|luci-app-passwall2|kmod-nft-fullcone|kmod-nft-offload|wpad-mbedtls|openvpn-openssl|luci-app-dockerman|ddns-scripts-dnspod-v3|luci-app-wrtbwmon|luci-app-vsftpd)|KERNEL_(CGROUPS|CGROUP_PIDS|MEMCG|CGROUP_SCHED|CFS_BANDWIDTH))=y' "$recipe/firmware.config")
+done < <(grep -E '^CONFIG_(PACKAGE_(luci-app-nikki|luci-i18n-nikki-zh-cn|nikki|mihomo-meta|luci-app-passwall2|kmod-nft-fullcone|kmod-nft-offload|wpad-mbedtls|openvpn-openssl|luci-app-dockerman|ddns-scripts-dnspod-v3|luci-app-wrtbwmon|vsftpd|luci-app-vsftpd)|KERNEL_(CGROUPS|CGROUP_PIDS|MEMCG|CGROUP_SCHED|CFS_BANDWIDTH))=y' "$recipe/firmware.config")
 
 make download -j8
 df -h .
-if ! make -j"$(nproc)" BUILD_LOG=1 >build.log 2>&1; then
-  tail -n 100 build.log
+if ! make -j"${BUILD_JOBS:-$(nproc)}" BUILD_LOG=1 2>&1 | tee build.log; then
+  echo 'Parallel build failed; retrying with one job for diagnostics.'
   make -j1 V=s BUILD_LOG=1 2>&1 | tee -a build.log | tail -n 120
 fi
 target=bin/targets/mediatek/filogic
@@ -115,7 +117,7 @@ manifest=mediatek-filogic.manifest
 cp "$target"/*"$image" "$target"/*"$manifest" "$output/"
 cp .config "$output/config.buildinfo"
 cd "$output"
-for pkg in firewall4 dnsmasq-full ppp-mod-pppoe wpad-mbedtls kmod-mt7915e kmod-nft-fullcone kmod-nft-offload   nikki mihomo-meta luci-app-nikki luci-i18n-nikki-zh-cn luci-app-passwall2 xray-core   luci-nginx nginx-ssl luci-theme-argon luci-app-argon-config luci-i18n-base-zh-cn   ddns-scripts-dnspod-v3 udpxy openvpn-openssl openvpn-easy-rsa luci-app-openvpn-server   samba4-server miniupnpd-nftables vsftpd ttyd wrtbwmon luci-app-wrtbwmon docker dockerd; do
+for pkg in firewall4 dnsmasq-full ppp-mod-pppoe wpad-mbedtls kmod-mt7915e kmod-nft-fullcone kmod-nft-offload   nikki mihomo-meta luci-app-nikki luci-i18n-nikki-zh-cn luci-app-passwall2 xray-core   luci-nginx nginx-ssl luci-theme-argon luci-app-argon-config luci-i18n-base-zh-cn   ddns-scripts-dnspod-v3 udpxy openvpn-openssl openvpn-easy-rsa luci-app-openvpn-server   samba4-server miniupnpd-nftables vsftpd luci-app-vsftpd ttyd wrtbwmon luci-app-wrtbwmon docker dockerd; do
   grep -q "^$pkg - " *"$manifest" || { echo "Missing package: $pkg"; exit 1; }
 done
 tar -tf *"$image" > image-contents.txt
