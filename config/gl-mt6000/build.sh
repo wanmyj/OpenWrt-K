@@ -40,7 +40,8 @@ done
 mv feeds/packages/net/vsftpd "$RUNNER_TEMP/stock-vsftpd"
 cp -a "$RUNNER_TEMP/immortal-packages/net/vsftpd" feeds/packages/net/
 # Avoid unrelated feed packages with recursive Kconfig dependencies.
-mapfile -t packages < <(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$recipe/firmware.config")
+mapfile -t packages < <(sed -n 's/^CONFIG_PACKAGE_\([^=]*\)=y$/\1/p' "$recipe/firmware.config" |
+  grep -Ev '^(luci-theme-argon|luci-app-(argon-config|nikki|passwall2.*|openvpn-server|vsftpd|wrtbwmon)|luci-i18n-(nikki|passwall2)-zh-cn|nikki|mihomo-meta|wrtbwmon|kmod-nft-fullcone|dnsmasq_full_nftset)$')
 ./scripts/feeds install "${packages[@]}" golang golang1.26 golang1.27 yq \
   coreutils coreutils-base64 coreutils-nohup coreutils-timeout libuci-lua lua \
   luci-compat luci-lib-jsonc lyaml resolveip unzip ucode-mod-fs v2ray-geoip v2ray-geosite xray-core \
@@ -68,6 +69,7 @@ add_package "$RUNNER_TEMP/wrtbwmon/wrtbwmon" wrtbwmon
 add_package "$RUNNER_TEMP/wrtbwmon-ui/luci-app-wrtbwmon" luci-app-wrtbwmon
 for pkg in luci-app-openvpn-server luci-app-vsftpd; do
   add_package "$RUNNER_TEMP/immortal-luci/applications/$pkg" "$pkg"
+  sed -i 's|^include ../../luci.mk$|include $(TOPDIR)/feeds/luci/luci.mk|' "package/gl-mt6000/$pkg/Makefile"
 done
 
 # Use the exact FullCone patch set for this release, with no fallback to
@@ -93,6 +95,7 @@ export CCACHE_DIR="$RUNNER_TEMP/ccache"
 make defconfig
 grep -Fxq 'CONFIG_USE_APK=y' .config
 grep -Fxq 'CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt6000=y' .config
+./scripts/diffconfig.sh | grep -E '^CONFIG_(PACKAGE_(luci-app|luci-i18n|nikki|mihomo|kmod-nft|wpad|ddns|samba|nginx|openvpn|vsftpd|docker)|KERNEL_CGROUP)' || true
 while IFS= read -r entry; do
   if ! grep -Fxq "$entry" .config; then
     echo "Missing required setting: $entry" >&2
