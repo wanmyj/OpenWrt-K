@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+# WSL imports Windows paths with spaces. OpenWrt splits them into relative
+# entries, which GNU find rejects when preparing the rootfs with -execdir.
+if [[ -n ${WSL_DISTRO_NAME:-} ]]; then
+  export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fi
+
 recipe=$(cd "$(dirname "$0")" && pwd)
 output="$GITHUB_WORKSPACE/firmware"
 source="$RUNNER_TEMP/openwrt"
