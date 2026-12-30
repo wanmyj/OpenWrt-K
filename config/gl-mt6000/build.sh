@@ -72,6 +72,14 @@ for pkg in luci-app-openvpn-server luci-app-vsftpd; do
   sed -i 's|^include ../../luci.mk$|include $(TOPDIR)/feeds/luci/luci.mk|' "package/gl-mt6000/$pkg/Makefile"
 done
 
+# APK requires a single owner for /etc/config/openvpn. Keep LuCI's myvpn
+# defaults in the conffile installed by openvpn-openssl.
+vpn_config=package/gl-mt6000/luci-app-openvpn-server/root/etc/config/openvpn
+vpn_defaults=feeds/packages/net/openvpn/files/openvpn.config
+test -f "$vpn_defaults"
+grep -Fxq "config openvpn 'myvpn'" "$vpn_config"
+mv "$vpn_config" "$vpn_defaults"
+
 # Use the exact FullCone patch set for this release, with no fallback to
 # a different firewall4, nftables or libnftnl version.
 turbo="$RUNNER_TEMP/turboacc"
