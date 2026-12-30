@@ -128,7 +128,7 @@ if ! make -j"${BUILD_JOBS:-$(nproc)}" BUILD_LOG=1 2>&1 | tee build.log; then
 fi
 target=bin/targets/mediatek/filogic
 image=glinet_gl-mt6000-squashfs-sysupgrade.bin
-manifest=mediatek-filogic.manifest
+manifest=glinet_gl-mt6000.manifest
 cp "$target"/*"$image" "$target"/*"$manifest" "$output/"
 cp .config "$output/config.buildinfo"
 cd "$output"
